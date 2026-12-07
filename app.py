@@ -43,6 +43,10 @@ ruta_excel_obras = "input/obras_publicas_231026.xlsx"
 
 ruta_poblacion = "input/colonias_2021_pob.csv"
 
+ruta_martes = "input/martes_comunitarios.xlsx"
+
+ruta_sabados = "input/sabados_corresponsabilidad.xlsx"
+
 # ============================================================
 # 4. FUNCIONES
 # ============================================================
@@ -83,10 +87,19 @@ def cargar_datos():
     obras = pd.read_excel(
         ruta_excel_obras
     )
+    
+    martes = pd.read_excel(
+        ruta_martes
+    )
+
+    sabados = pd.read_excel(
+    ruta_sabados
+    )
 
     poblacion = pd.read_csv(
         ruta_poblacion
     )
+    
 
     with open(
         ruta_colonias_geojson,
@@ -111,13 +124,15 @@ def cargar_datos():
 
     return (
         obras,
+        martes,
+        sabados,
         poblacion,
         colonias,
         comunidades,
         distritos
     )
 
-obras, poblacion, colonias, comunidades, distritos = cargar_datos()
+obras, martes, sabados, poblacion, colonias, comunidades, distritos = cargar_datos()
 
 # ============================================================
 # 6. NORMALIZACIÓN
@@ -135,6 +150,18 @@ obras["colonia_norm"] = (
 
 poblacion["colonia_norm"] = (
     poblacion["nombre2"]
+    .apply(normalizar_texto)
+)
+
+#martes
+
+martes["colonia_norm"] = (
+    martes["Colonia"]
+    .apply(normalizar_texto)
+)
+
+sabados["colonia_norm"] = (
+    sabados["Colonia"]
     .apply(normalizar_texto)
 )
 
@@ -215,6 +242,16 @@ distrito = st.sidebar.multiselect(
     "Distrito",
     obras["Distrito"].dropna().unique(),
     default=obras["Distrito"].dropna().unique()
+)
+
+filtro_programa = st.sidebar.selectbox(
+    "Estrategia de corresponsabilidad",
+    [
+        "Ninguno",
+        "Martes Comunitarios",
+        "Sábados de Corresponsabilidad",
+        "Cobertura Integrada"
+    ]
 )
 
 # ============================================================
@@ -351,6 +388,80 @@ c5.metric(
     f"{monto_total:,.1f}"
 )
 
+# ============================================================
+# KPI MARTES COMUNITARIOS
+# ============================================================
+
+colonias_atendidas = (
+    martes["Colonia"]
+    .dropna()
+    .nunique()
+)
+
+martes_realizados = len(martes)
+
+cumplimiento_promedio = (
+    martes["% General de cumplimiento"]
+    .mean()
+) * 100
+
+
+mc1, mc2, mc3 = st.columns(3)
+
+mc1.metric(
+    "Martes Realizados",
+    len(martes)
+)
+
+mc2.metric(
+    "Colonias Atendidas",
+    martes["Colonia"].nunique()
+)
+
+mc3.metric(
+    "Cumplimiento Promedio",
+    f"{cumplimiento_promedio:.1f}%"
+)
+
+# ============================================================
+# KPI SABADOS
+# ============================================================
+
+sabados_realizados = len(
+    sabados
+)
+
+colonias_sabados = (
+    sabados["Colonia"]
+    .dropna()
+    .nunique()
+)
+
+asistentes_total = (
+    sabados["ASISTENTES"]
+    .fillna(0)
+    .sum()
+)
+
+sc1, sc2, sc3 = st.columns(3)
+
+sc1.metric(
+    "Sábados Realizados",
+    sabados_realizados
+)
+
+sc2.metric(
+    "Colonias Atendidas",
+    colonias_sabados
+)
+
+sc3.metric(
+    "Asistentes",
+    f"{asistentes_total:,.0f}"
+)
+
+#########################################
+
 st.markdown("""
 <style>
 
@@ -364,6 +475,7 @@ st.markdown("""
 
 </style>
 """, unsafe_allow_html=True)
+
 
 # ============================================================
 # 13.0 BUSCADOR DE COLONIAS
@@ -412,6 +524,20 @@ folium.TileLayer(
     name="Google Satelital"
 ).add_to(mapa)
 
+
+# ============================================================
+# xx.x MARTES COMUNITARIOS
+# ============================================================
+
+colonias_martes = set(
+    martes["colonia_norm"]
+)
+
+colonias_sabados = set(
+    sabados["colonia_norm"]
+)
+
+
 # ============================================================
 # 15. CAPAS GEO
 # ============================================================
@@ -438,32 +564,136 @@ folium.GeoJson(
     }
 ).add_to(mapa)
 
+def estilo_colonias(feature):
+
+    nombre = normalizar_texto(
+        feature["properties"]["NOMBRE2"]
+    )
+
+    tiene_martes = (
+        nombre in colonias_martes
+    )
+
+    tiene_sabados = (
+        nombre in colonias_sabados
+    )
+
+    # ==========================
+    # MAPA NORMAL
+    # ==========================
+
+    if filtro_programa == "Ninguno":
+
+        return {
+            "fillColor":"#90CAF9",
+            "fillOpacity":0.05,
+            "color":"#607D8B",
+            "weight":0.4
+        }
+
+    # ==========================
+    # MARTES
+    # ==========================
+
+    if filtro_programa == "Martes Comunitarios":
+
+        if tiene_martes:
+
+            return {
+                "fillColor":"#4CAF50",
+                "fillOpacity":0.6,
+                "color":"#2E7D32",
+                "weight":1.5
+            }
+
+        return {
+            "fillOpacity":0,
+            "weight":0
+        }
+
+    # ==========================
+    # SÁBADOS
+    # ==========================
+
+    if filtro_programa == "Sábados de Corresponsabilidad":
+
+        if tiene_sabados:
+
+            return {
+                "fillColor":"#2196F3",
+                "fillOpacity":0.6,
+                "color":"#1565C0",
+                "weight":1.5
+            }
+
+        return {
+            "fillOpacity":0,
+            "weight":0
+        }
+
+    # ==========================
+    # COBERTURA INTEGRADA
+    # ==========================
+
+    if filtro_programa == "Cobertura Integrada":
+
+        # Ambos programas
+
+        if tiene_martes and tiene_sabados:
+
+            return {
+                "fillColor":"#9C27B0",
+                "fillOpacity":0.70,
+                "color":"#6A1B9A",
+                "weight":2
+            }
+
+        # Solo Martes
+
+        elif tiene_martes:
+
+            return {
+                "fillColor":"#4CAF50",
+                "fillOpacity":0.55,
+                "color":"#2E7D32",
+                "weight":1.5
+            }
+
+        # Solo Sábados
+
+        elif tiene_sabados:
+
+            return {
+                "fillColor":"#2196F3",
+                "fillOpacity":0.55,
+                "color":"#1565C0",
+                "weight":1.5
+            }
+
+        # Sin cobertura
+
+        else:
+
+            return {
+                "fillColor":"#EEEEEE",
+                "fillOpacity":0.10,
+                "color":"#BDBDBD",
+                "weight":0.3
+            }
+
 folium.GeoJson(
 
     colonias,
 
     name="Colonias",
 
-    style_function=lambda x: {
-
-        "fillColor":"#90CAF9",
-
-        "fillOpacity":0.05,
-
-        "color":"#607D8B",
-
-        "weight":0.4
-
-    },
+    style_function=estilo_colonias,
 
     highlight_function=lambda x: {
 
         "fillColor":"#42A5F5",
-
         "fillOpacity":0.30,
-
         "color":"#1565C0",
-
         "weight":2
 
     },
@@ -479,7 +709,6 @@ folium.GeoJson(
     )
 
 ).add_to(mapa)
-
 
 # ============================================================
 # 16. COLORES
@@ -512,6 +741,8 @@ obras["Longitud"] = pd.to_numeric(
     obras["Longitud"],
     errors="coerce"
 )
+
+
 
 # ============================================================
 # 17. CLUSTER OBRAS
